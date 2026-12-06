@@ -1,0 +1,171 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  ============================================================================
+  pom.xml —— Java 项目的"配料表"
+  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+  前端类比：它就是后端的 package.json。
+  - groupId/artifactId/version  ≈ npm 包名和版本
+  - dependencies                ≈ dependencies 字段
+  - parent                      ≈ 继承一套"官方推荐版本"，不用自己纠结版本号
+  Maven 会根据这份清单自动从网上下载依赖（jar 包）到本地仓库。
+  ============================================================================
+-->
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <!--
+      Spring Boot 官方"父工程"：它已经帮我们把几十个常用依赖的版本号调好了，
+      我们引入依赖时大多不用写 <version>，避免版本冲突 —— 这是后端"约定大于配置"思想的体现。
+    -->
+    <parent>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-starter-parent</artifactId>
+        <version>3.5.6</version>
+        <relativePath/>
+    </parent>
+
+    <groupId>org.example</groupId>
+    <artifactId>vital-maven</artifactId>
+    <version>1.0-SNAPSHOT</version>
+    <name>vital-maven</name>
+    <description>前端转 Java 教学项目：任务管理系统</description>
+
+    <properties>
+        <!-- 用 21 编译（LTS 版本，兼容性最好），本机 JDK 25 可以向下兼容编译 -->
+        <java.version>21</java.version>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    </properties>
+
+    <dependencies>
+        <!--
+          【核心依赖 1】Spring Web：内嵌了 Tomcat 服务器 + Spring MVC。
+          前端类比：相当于把 nginx + express 打包进你的应用里，
+          所以 Java 项目不需要单独安装和部署 Web 服务器，java -jar 就能跑。
+        -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-web</artifactId>
+        </dependency>
+
+        <!--
+          【核心依赖 2】参数校验：用注解声明"这个字段不能为空/长度限制"，
+          类似前端的表单校验规则，但在服务端做（服务端校验才是安全的底线）。
+        -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-validation</artifactId>
+        </dependency>
+
+        <!--
+          【核心依赖 3】MyBatis-Plus：ORM 框架（对象关系映射）。
+          作用：让你用 Java 对象操作数据库，90% 的增删改查不用手写 SQL。
+          前端类比：相当于后端世界的 Prisma / TypeORM。
+          注意要用 spring-boot3 专用 starter（Spring Boot 3 换了 Jakarta 命名空间）。
+        -->
+        <dependency>
+            <groupId>com.baomidou</groupId>
+            <artifactId>mybatis-plus-spring-boot3-starter</artifactId>
+            <version>3.5.12</version>
+        </dependency>
+
+        <!--
+          MyBatis-Plus 3.5.9 起，分页插件依赖的 SQL 解析器被拆成独立模块，
+          需要单独引入这个依赖，分页功能（PaginationInnerInterceptor）才能用。
+        -->
+        <dependency>
+            <groupId>com.baomidou</groupId>
+            <artifactId>mybatis-plus-jsqlparser</artifactId>
+            <version>3.5.12</version>
+        </dependency>
+
+        <!--
+          【核心依赖 4】H2 内嵌数据库：一个跑在 JVM 里的数据库，零安装零配置。
+          学习阶段用它，项目启动时自动建表、灌入示例数据。
+          切到 MySQL 只需换依赖和配置（见 docs/开发文档.md 第 8 章）。
+        -->
+        <dependency>
+            <groupId>com.h2database</groupId>
+            <artifactId>h2</artifactId>
+            <scope>runtime</scope>
+        </dependency>
+
+        <!--
+          MySQL 驱动（当前默认环境）。想切回零安装的 H2：
+          把 application.yml 的 spring.profiles.active 改为 h2 即可（H2 依赖保留无妨）
+        -->
+        <dependency>
+            <groupId>com.mysql</groupId>
+            <artifactId>mysql-connector-j</artifactId>
+            <scope>runtime</scope>
+        </dependency>
+        <!--
+          【鉴权依赖 1】JJWT：Java 世界最主流的 JWT 库。
+          JWT（JSON Web Token）= 一张自带防伪签名的"电子通行证"，
+          服务端签发后无需存储，验签通过即信任 —— 这叫"无状态鉴权"。
+          拆成 api/impl/jackson 三个包是该库的官方要求。
+        -->
+        <dependency>
+            <groupId>io.jsonwebtoken</groupId>
+            <artifactId>jjwt-api</artifactId>
+            <version>0.12.6</version>
+        </dependency>
+        <dependency>
+            <groupId>io.jsonwebtoken</groupId>
+            <artifactId>jjwt-impl</artifactId>
+            <version>0.12.6</version>
+            <scope>runtime</scope>
+        </dependency>
+        <dependency>
+            <groupId>io.jsonwebtoken</groupId>
+            <artifactId>jjwt-jackson</artifactId>
+            <version>0.12.6</version>
+            <scope>runtime</scope>
+        </dependency>
+
+        <!--
+          【鉴权依赖 2】BCrypt 密码加密。
+          注意：只引入 spring-security-crypto 这个"工具包"，
+          而不是完整的 Spring Security 框架（后者功能强大但学习曲线陡，
+          本项目用拦截器 + JWT 讲透鉴权原理后，再学它事半功倍）。
+          密码永远加密存储 —— 数据库泄露时，黑客拿到的只是一堆不可逆的哈希。
+        -->
+        <dependency>
+            <groupId>org.springframework.security</groupId>
+            <artifactId>spring-security-crypto</artifactId>
+        </dependency>
+
+        <!--
+          【核心依赖 5】Spring Data Redis：Redis 客户端（底层是 Lettuce）。
+          Redis 是内存数据库，读写速度比 MySQL 快几个数量级，两大日常用途：
+            1. 缓存：热点数据放内存，扛住高并发读（本项目缓存任务统计）
+            2. 状态存储：登录 token、验证码、分布式锁（本项目存登录态）
+        -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-data-redis</artifactId>
+        </dependency>
+
+        <!-- 测试依赖：JUnit5 + Spring 测试工具，写单元测试用 -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <!--
+              Spring Boot 打包插件：把项目打成"可执行 jar"（fat jar），
+              里面包含所有依赖和内嵌 Tomcat，服务器上 java -jar xxx.jar 即可启动。
+            -->
+            <plugin>
+                <groupId>org.springframework.boot</groupId>
+                <artifactId>spring-boot-maven-plugin</artifactId>
+            </plugin>
+        </plugins>
+    </build>
+
+</project>

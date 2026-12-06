@@ -1,0 +1,61 @@
+# ============================================================================
+# application.yml —— 项目的"总开关面板"（公共配置）
+# ----------------------------------------------------------------------------
+# 多环境配置结构（重要！真实项目都这么组织）：
+#   application.yml        公共配置 + 激活哪个环境（本文件）
+#   application-mysql.yml  MySQL 环境的差异化配置（数据源）
+#   application-h2.yml     H2 环境的差异化配置（数据源）
+#
+# 启动时通过 spring.profiles.active 决定加载哪份环境配置，
+# 环境配置文件里的同名项会【覆盖】公共配置。
+# 切换方式（三选一，优先级从低到高）：
+#   1. 改下面 active 的值
+#   2. 启动参数 --spring.profiles.active=h2
+#   3. 环境变量 SPRING_PROFILES_ACTIVE=h2
+# ============================================================================
+
+server:
+  port: 8080  # 后端服务监听的端口，前端 fetch 的目标地址就是 http://localhost:8080
+
+spring:
+  application:
+    name: vital-maven
+
+  # 激活 MySQL 环境（想学零配置的 H2 就改成 h2，并注释掉 redis 之外的差异见对应文件）
+  profiles:
+    active: mysql
+
+  # ---------- Redis 配置 ----------
+  # 本地开发：brew services start redis 启动即可，默认无密码
+  data:
+    redis:
+      host: localhost
+      port: 6379
+      database: 0        # Redis 有 16 个逻辑库（0~15），用编号隔离不同用途，学习用 0 号库
+      timeout: 3000      # 读写超时 3 秒：Redis 必须快，慢查询宁可失败也不能拖垮请求
+
+  # 项目启动时自动执行 schema.sql（建表）和 data.sql（灌示例数据）
+  # 前端类比：相当于自动跑 migration + seed
+  sql:
+    init:
+      mode: always
+      encoding: UTF-8
+
+# ---------- MyBatis-Plus 配置 ----------
+mybatis-plus:
+  configuration:
+    # 在控制台打印执行的 SQL 和参数 —— 学习 ORM 期间务必打开，
+    # 你能清楚看到"你的 Java 调用"被翻译成了"哪条 SQL"，这是理解 ORM 的最快方式
+    log-impl: org.apache.ibatis.logging.stdout.StdOutImpl
+  global-config:
+    banner: false  # 关闭启动时的 MP 横幅
+
+# ---------- 自定义配置 ----------
+# 你的项目自己的配置项，通过 @Value 或 @ConfigurationProperties 注入到代码里
+vital:
+  jwt:
+    # JWT 签名密钥：用来给 token "盖章防伪"。
+    # 要求：HS256 算法至少 32 字节；生产环境务必换成随机长字符串并走环境变量注入！
+    secret: vital-jwt-secret-key-please-change-me-in-production-2026
+    # token 有效期（小时）。过期后前端会收到 401，引导用户重新登录
+    expire-hours: 24

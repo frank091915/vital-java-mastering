@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<!--
+  ============================================================================
+  前端演示页面 —— 与后端 API 完整联调的"活教材"
+  ----------------------------------------------------------------------------
+  这个页面由 Spring Boot 托管（src/main/resources/static/），
+  启动项目后直接访问 http://localhost:8080 即可打开，天然不跨域。
+
+  它演示了前端对接后端的完整套路，和你平时写 React/Vue 时一模一样：
+    1. 注册/登录拿 JWT → 存 localStorage
+    2. 之后的请求统一带上 Authorization: Bearer <token>（axios 拦截器干的事）
+    3. 判断响应里的 code === 0 才算成功，否则 toast message
+  看懂这个文件里 request() 函数，就看懂了前后端协作的全部约定。
+  ============================================================================
+-->
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>任务管理 · Java 后端教学项目</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; background: #f0f2f5; color: #333; }
+    .container { max-width: 760px; margin: 40px auto; padding: 0 16px; }
+    h1 { font-size: 22px; margin-bottom: 4px; }
+    .subtitle { color: #888; font-size: 13px; margin-bottom: 24px; }
+
+    /* 登录卡片 */
+    #loginCard { background: #fff; border-radius: 12px; padding: 32px; box-shadow: 0 2px 8px rgba(0,0,0,.06); }
+    #loginCard h2 { font-size: 18px; margin-bottom: 16px; }
+    #loginCard input { display: block; width: 100%; padding: 10px 12px; margin-bottom: 12px; border: 1px solid #d9d9d9; border-radius: 8px; font-size: 14px; }
+    #loginCard button { width: 100%; padding: 10px; background: #1677ff; color: #fff; border: none; border-radius: 8px; font-size: 15px; cursor: pointer; }
+    .tip { font-size: 12px; color: #999; margin-top: 12px; text-align: center; }
+
+    /* 统计条 */
+    .stats { display: flex; gap: 12px; margin-bottom: 16px; }
+    .stat { flex: 1; background: #fff; border-radius: 10px; padding: 14px; text-align: center; box-shadow: 0 1px 4px rgba(0,0,0,.05); }
+    .stat .num { font-size: 24px; font-weight: 700; }
+    .stat .label { font-size: 12px; color: #888; margin-top: 2px; }
+
+    /* 工具栏 + 表单 */
+    .card { background: #fff; border-radius: 12px; padding: 20px; box-shadow: 0 1px 4px rgba(0,0,0,.05); margin-bottom: 16px; }
+    .toolbar { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
+    .toolbar select, .toolbar input[type=text] { padding: 8px 10px; border: 1px solid #d9d9d9; border-radius: 8px; font-size: 13px; }
+    .toolbar input[type=text] { flex: 1; min-width: 120px; }
+    .btn { padding: 8px 16px; border: none; border-radius: 8px; font-size: 13px; cursor: pointer; background: #1677ff; color: #fff; }
+    .btn.gray { background: #f0f0f0; color: #333; }
+    .btn.danger { background: #ff4d4f; }
+
+    /* 任务列表 */
+    .task { display: flex; align-items: center; gap: 10px; padding: 12px 4px; border-bottom: 1px solid #f0f0f0; }
+    .task:last-child { border-bottom: none; }
+    .task .info { flex: 1; }
+    .task .title { font-size: 14px; font-weight: 600; }
+    .task .title.done { text-decoration: line-through; color: #aaa; }
+    .task .desc { font-size: 12px; color: #999; margin-top: 2px; }
+    .badge { font-size: 11px; padding: 2px 8px; border-radius: 10px; white-space: nowrap; }
+    .badge.s0 { background: #fff7e6; color: #fa8c16; }
+    .badge.s1 { background: #e6f4ff; color: #1677ff; }
+    .badge.s2 { background: #f6ffed; color: #52c41a; }
+    .badge.p2 { background: #fff1f0; color: #ff4d4f; }
+    .icon-btn { background: none; border: none; cursor: pointer; font-size: 14px; padding: 4px; }
+
+    /* 分页 */
+    .pager { display: flex; justify-content: center; align-items: center; gap: 12px; margin-top: 8px; font-size: 13px; color: #666; }
+
+    /* toast 提示 */
+    #toast { position: fixed; top: 24px; left: 50%; transform: translateX(-50%); background: rgba(0,0,0,.75); color: #fff; padding: 10px 20px; border-radius: 8px; font-size: 13px; opacity: 0; transition: opacity .3s; pointer-events: none; }
+  </style>
+</head>
+<body>
+<div class="container">
+  <h1>📋 任务管理系统</h1>
+  <div class="subtitle">前端转 Java 教学项目 · Spring Boot 3 + MyBatis-Plus + JWT · 内置账号 admin / 123456，也可注册新账号</div>
+
+  <!-- 登录/注册卡片 -->
+  <div id="loginCard" class="card" style="display:none">
+    <h2>🔐 登录 / 注册</h2>
+    <input id="username" placeholder="用户名（2~20位字母数字下划线）" value="admin">
+    <input id="password" type="password" placeholder="密码（至少6位）" value="123456">
+    <button onclick="login()">登 录</button>
+    <button class="btn gray" style="width:100%;margin-top:8px;padding:10px" onclick="register()">注册新账号</button>
+    <div class="tip">登录后获得 JWT，之后的请求自动带上 Authorization: Bearer &lt;token&gt;<br>注册新账号可以体验"只能看到自己的任务"</div>
+  </div>
+
+  <!-- 主界面 -->
+  <div id="main" style="display:none">
+    <div class="stats">
+      <div class="stat"><div class="num" id="statTodo" style="color:#fa8c16">0</div><div class="label">待办</div></div>
+      <div class="stat"><div class="num" id="statDoing" style="color:#1677ff">0</div><div class="label">进行中</div></div>
+      <div class="stat"><div class="num" id="statDone" style="color:#52c41a">0</div><div class="label">已完成</div></div>
+    </div>
+
+    <div class="card">
+      <div class="toolbar">
+        <select id="filterStatus" onchange="loadTasks(1)">
+          <option value="">全部状态</option>
+          <option value="0">待办</option>
+          <option value="1">进行中</option>
+          <option value="2">已完成</option>
+        </select>
+        <input type="text" id="keyword" placeholder="搜索标题..." onkeydown="if(event.key==='Enter')loadTasks(1)">
+        <button class="btn gray" onclick="loadTasks(1)">搜索</button>
+      </div>
+      <div class="toolbar">
+        <input type="text" id="newTitle" placeholder="新任务标题，回车快速创建" onkeydown="if(event.key==='Enter')createTask()">
+        <select id="newPriority">
+          <option value="0">低优先级</option>
+          <option value="1" selected>中优先级</option>
+          <option value="2">高优先级</option>
+        </select>
+        <button class="btn" onclick="createTask()">＋ 创建</button>
+      </div>
+      <div id="taskList"></div>
+      <div class="pager">
+        <button class="btn gray" onclick="prevPage()">上一页</button>
+        <span id="pageInfo">1 / 1</span>
+        <button class="btn gray" onclick="nextPage()">下一页</button>
+      </div>
+      <div style="text-align:right;margin-top:12px">
+        <button class="btn gray" onclick="logout()">退出登录</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+/* ==========================================================================
+ * request() —— 前后端协作约定的浓缩，看懂它就懂了所有 Java Web 项目
+ *   1. 自动带上 X-Token（axios 里就是 request 拦截器）
+ *   2. 统一判断 body.code === 0（业务状态码，不是 HTTP 状态码！）
+ *   3. 出错统一 toast message（后端全局异常处理器保证 message 永远是人话）
+ * ========================================================================== */
+const API = '/api';
+
+function toast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.style.opacity = 1;
+  setTimeout(() => el.style.opacity = 0, 2200);
+}
+
+async function request(url, options = {}) {
+  const token = localStorage.getItem('token');
+  const resp = await fetch(API + url, {
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      // JWT 业界标准写法：Authorization: Bearer <token>
+      ...(token ? { 'Authorization': 'Bearer ' + token } : {}),
+      ...(options.headers || {})
+    }
+  });
+  const body = await resp.json();
+  if (body.code !== 0) {
+    if (body.code === 401) { logout(false); throw new Error('未登录'); }
+    toast('❌ ' + body.message);
+    throw new Error(body.message);
+  }
+  return body.data;  // 拆包：把 Result 盒子里的 data 取出来
+}
+
+/* ---------- 登录 / 注册 / 登出 ---------- */
+async function login() {
+  try {
+    const data = await request('/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({
+        username: document.getElementById('username').value,
+        password: document.getElementById('password').value
+      })
+    });
+    localStorage.setItem('token', data.token);
+    toast('✅ 登录成功，欢迎 ' + data.username);
+    showMain();
+  } catch (e) { /* request 里已 toast */ }
+}
+
+async function register() {
+  const username = document.getElementById('username').value.trim();
+  const password = document.getElementById('password').value;
+  try {
+    await request('/auth/register', {
+      method: 'POST',
+      body: JSON.stringify({ username, password })
+    });
+    toast('✅ 注册成功，请登录');
+  } catch (e) { /* request 里已 toast */ }
+}
+
+async function logout(showTip = true) {
+  // 真正调后端登出接口：删除 Redis 里的登录态，让 token 立即作废。
+  // 只清 localStorage 不调接口的话，token 在过期前理论上仍可使用（不安全）
+  if (localStorage.getItem('token')) {
+    try { await request('/auth/logout', { method: 'POST' }); } catch (e) { /* token 已失效也无妨 */ }
+  }
+  localStorage.removeItem('token');
+  document.getElementById('loginCard').style.display = 'block';
+  document.getElementById('main').style.display = 'none';
+  if (showTip) toast('已退出登录');
+}
+
+function showMain() {
+  document.getElementById('loginCard').style.display = 'none';
+  document.getElementById('main').style.display = 'block';
+  loadTasks(1);
+  loadStats();
+}
+
+/* ---------- 任务 CRUD ---------- */
+const PAGE_SIZE = 5;
+let currentPage = 1, totalPages = 1;
+
+async function loadTasks(page) {
+  currentPage = page;
+  const status = document.getElementById('filterStatus').value;
+  const keyword = document.getElementById('keyword').value.trim();
+  const params = new URLSearchParams({ pageNum: page, pageSize: PAGE_SIZE });
+  if (status !== '') params.set('status', status);
+  if (keyword) params.set('keyword', keyword);
+
+  const data = await request('/tasks?' + params);  // GET 不需要 token
+  totalPages = Math.max(1, data.pages);
+  renderTasks(data.records);
+  document.getElementById('pageInfo').textContent = `${data.current} / ${totalPages}（共 ${data.total} 条）`;
+}
+
+function renderTasks(tasks) {
+  const statusText = ['待办', '进行中', '已完成'];
+  const priorityText = ['低', '中', '高'];
+  document.getElementById('taskList').innerHTML = tasks.map(t => `
+    <div class="task">
+      <button class="icon-btn" title="切换状态" onclick="cycleStatus(${t.id}, ${t.status})">${t.status === 2 ? '✅' : '⬜'}</button>
+      <div class="info">
+        <div class="title ${t.status === 2 ? 'done' : ''}">${escapeHtml(t.title)}</div>
+        ${t.description ? `<div class="desc">${escapeHtml(t.description)}</div>` : ''}
+      </div>
+      ${t.priority === 2 ? `<span class="badge p2">高</span>` : ''}
+      <span class="badge s${t.status}">${statusText[t.status]}</span>
+      <button class="icon-btn" title="编辑" onclick="editTask(${t.id}, '${escapeHtml(t.title).replace(/'/g, "\\'")}')">✏️</button>
+      <button class="icon-btn" title="删除" onclick="deleteTask(${t.id})">🗑️</button>
+    </div>
+  `).join('') || '<div style="text-align:center;color:#bbb;padding:24px">暂无任务</div>';
+}
+
+async function createTask() {
+  const title = document.getElementById('newTitle').value.trim();
+  if (!title) return toast('请输入任务标题');
+  await request('/tasks', {
+    method: 'POST',
+    body: JSON.stringify({ title, priority: Number(document.getElementById('newPriority').value) })
+  });
+  document.getElementById('newTitle').value = '';
+  toast('✅ 创建成功');
+  loadTasks(currentPage); loadStats();
+}
+
+/**
+ * PUT 是全量更新语义，所以修改前要先 GET 拿到完整数据，再整体提交。
+ * （真实项目如果只想改一个字段，后端会提供 PATCH 接口，这里为了教学演示全量更新）
+ */
+async function updateTask(id, patch) {
+  const task = await request(`/tasks/${id}`);
+  await request(`/tasks/${id}`, {
+    method: 'PUT',
+    body: JSON.stringify({
+      title: patch.title ?? task.title,
+      description: task.description,
+      status: patch.status ?? task.status,
+      priority: patch.priority ?? task.priority
+    })
+  });
+}
+
+/* 点击状态圆圈：待办 → 进行中 → 已完成 → 待办 循环切换 */
+async function cycleStatus(id, current) {
+  await updateTask(id, { status: (current + 1) % 3 });
+  loadTasks(currentPage); loadStats();
+}
+
+async function editTask(id, oldTitle) {
+  const title = prompt('修改任务标题：', oldTitle);
+  if (!title || title === oldTitle) return;
+  await updateTask(id, { title });
+  toast('✅ 已更新');
+  loadTasks(currentPage); loadStats();
+}
+
+async function deleteTask(id) {
+  if (!confirm('确定删除这个任务吗？')) return;
+  await request(`/tasks/${id}`, { method: 'DELETE' });
+  toast('✅ 已删除');
+  loadTasks(currentPage); loadStats();
+}
+
+async function loadStats() {
+  const s = await request('/tasks/stats');
+  document.getElementById('statTodo').textContent = s.todo;
+  document.getElementById('statDoing').textContent = s.doing;
+  document.getElementById('statDone').textContent = s.done;
+}
+
+function prevPage() { if (currentPage > 1) loadTasks(currentPage - 1); }
+function nextPage() { if (currentPage < totalPages) loadTasks(currentPage + 1); }
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+/* ---------- 启动：有 token 直接进主界面 ---------- */
+if (localStorage.getItem('token')) showMain();
+else logout(false);
+</script>
+</body>
+</html>
